@@ -49,6 +49,51 @@ def upload_via_apps_script(file_path: str):
     print(f"Uploaded via Apps Script Bridge: {res}")
     return res
 
+def upload_to_youtube(file_path: str):
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+    from googleapiclient.http import MediaFileUpload
+
+    client_id = os.environ.get("YT_CLIENT_ID_CH4") or os.environ.get("YT_CLIENT_ID")
+    client_secret = os.environ.get("YT_CLIENT_SECRET_CH4") or os.environ.get("YT_CLIENT_SECRET")
+    refresh_token = os.environ.get("YT_REFRESH_TOKEN_CH4") or os.environ.get("YT_REFRESH_TOKEN")
+
+    if not (client_id and client_secret and refresh_token):
+        print("[Stickman] YouTube API secrets not set for Channel 4; skipping YouTube upload.")
+        return None
+
+    creds = Credentials(
+        token=None,
+        refresh_token=refresh_token,
+        token_uri="https://oauth2.googleapis.com/token",
+        client_id=client_id,
+        client_secret=client_secret,
+        scopes=["https://www.googleapis.com/auth/youtube.upload"],
+    )
+    yt = build("youtube", "v3", credentials=creds)
+
+    title = "WHO SURVIVES THE CHALLENGE? #shorts #challenge #animation #stickman"
+    body = {
+        "snippet": {
+            "title": title[:100],
+            "description": "Daily 60FPS Stickman VS Comparison & Physics Challenge!\n\nSubscribe for daily challenges!\n\n#shorts #stickman #vs #comparison #challenge",
+            "tags": ["shorts", "stickman", "vs", "comparison", "challenge", "animation", "60fps"],
+            "categoryId": "1",
+        },
+        "status": {
+            "privacyStatus": "public",
+            "selfDeclaredMadeForKids": False,
+        },
+    }
+    media = MediaFileUpload(file_path, mimetype="video/mp4", resumable=True)
+    req = yt.videos().insert(part="snippet,status", body=body, media_body=media)
+    res = None
+    while res is None:
+        status, res = req.next_chunk()
+    vid_id = res.get("id")
+    print(f"[Stickman] YouTube Upload Successful: https://youtube.com/watch?v={vid_id}")
+    return vid_id
+
 def main():
     file_path = os.environ.get("OUTPUT_MP4", "")
     folder_id = os.environ.get("GDRIVE_FOLDER_ID", "")
@@ -66,8 +111,12 @@ def main():
         upload_via_service_account(file_path, folder_id)
     elif os.environ.get("DRIVE_BRIDGE_URL"):
         upload_via_apps_script(file_path)
-    else:
-        raise ValueError("Please provide GDRIVE_SERVICE_ACCOUNT_JSON or DRIVE_BRIDGE_URL in GitHub Secrets.")
+
+    # Auto Upload to YouTube
+    try:
+        upload_to_youtube(file_path)
+    except Exception as yt_err:
+        print(f"[Stickman] YouTube upload warning: {yt_err}")
 
 if __name__ == "__main__":
     main()

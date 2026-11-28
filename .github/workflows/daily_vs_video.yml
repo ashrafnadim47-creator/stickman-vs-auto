@@ -1,8 +1,8 @@
-name: Daily Stickman VS Video to Drive
+name: Daily Stickman VS Video to Drive and YouTube
 
 on:
   schedule:
-    - cron: "30 2 * * *"   # 02:30 UTC = 08:00 AM IST
+    - cron: "0 7 * * *"   # 07:00 UTC = 01:00 PM IST (Same time as GTA)
   workflow_dispatch:       # Manual run button for testing
 
 permissions:
@@ -23,17 +23,20 @@ jobs:
       - name: Install dependencies
         run: |
           pip install --upgrade pip
-          pip install numpy opencv-python-headless google-api-python-client google-auth requests
+          pip install numpy opencv-python-headless google-api-python-client google-auth requests google-auth-oauthlib
 
       - name: Render daily VS video
         id: render
         run: python generate_daily_vs.py
 
-      - name: Upload MP4 to Google Drive
+      - name: Upload MP4 to Google Drive and YouTube
         env:
           GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
           GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
           DRIVE_BRIDGE_URL: ${{ secrets.DRIVE_BRIDGE_URL }}
+          YT_CLIENT_ID_CH4: ${{ secrets.YT_CLIENT_ID_CH4 }}
+          YT_CLIENT_SECRET_CH4: ${{ secrets.YT_CLIENT_SECRET_CH4 }}
+          YT_REFRESH_TOKEN_CH4: ${{ secrets.YT_REFRESH_TOKEN_CH4 }}
           OUTPUT_MP4: ${{ steps.render.outputs.mp4_path }}
         run: python upload_to_drive.py
 
