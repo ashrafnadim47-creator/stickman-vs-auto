@@ -1,0 +1,46 @@
+name: Daily Stickman VS Video to Drive
+
+on:
+  schedule:
+    - cron: "30 2 * * *"   # 02:30 UTC = 08:00 AM IST
+  workflow_dispatch:       # Manual run button for testing
+
+permissions:
+  contents: read
+
+jobs:
+  render-and-upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install numpy opencv-python-headless google-api-python-client google-auth requests
+
+      - name: Render daily VS video
+        id: render
+        run: python generate_daily_vs.py
+
+      - name: Upload MP4 to Google Drive
+        env:
+          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
+          DRIVE_BRIDGE_URL: ${{ secrets.DRIVE_BRIDGE_URL }}
+          OUTPUT_MP4: ${{ steps.render.outputs.mp4_path }}
+        run: python upload_to_drive.py
+
+      - name: Archive Video Output
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stickman-vs-output
+          path: vs_*_60fps.mp4
+          retention-days: 7
