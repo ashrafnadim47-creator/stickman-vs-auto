@@ -54,9 +54,9 @@ def upload_to_youtube(file_path: str):
     from googleapiclient.discovery import build
     from googleapiclient.http import MediaFileUpload
 
-    client_id = os.environ.get("YT_CLIENT_ID_CH4") or os.environ.get("YT_CLIENT_ID")
-    client_secret = os.environ.get("YT_CLIENT_SECRET_CH4") or os.environ.get("YT_CLIENT_SECRET")
-    refresh_token = os.environ.get("YT_REFRESH_TOKEN_CH4") or os.environ.get("YT_REFRESH_TOKEN")
+    client_id = os.environ.get("YT_CLIENT_ID") or os.environ.get("YT_CLIENT_ID_CH4")
+    client_secret = os.environ.get("YT_CLIENT_SECRET") or os.environ.get("YT_CLIENT_SECRET_CH4")
+    refresh_token = os.environ.get("YT_REFRESH_TOKEN") or os.environ.get("YT_REFRESH_TOKEN_CH4")
 
     if not (client_id and client_secret and refresh_token):
         print("[Stickman] YouTube API secrets not set for Channel 4; skipping YouTube upload.")
