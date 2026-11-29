@@ -34,9 +34,12 @@ jobs:
           GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
           GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
           DRIVE_BRIDGE_URL: ${{ secrets.DRIVE_BRIDGE_URL }}
-          YT_CLIENT_ID_CH4: ${{ secrets.YT_CLIENT_ID_CH4 }}
-          YT_CLIENT_SECRET_CH4: ${{ secrets.YT_CLIENT_SECRET_CH4 }}
-          YT_REFRESH_TOKEN_CH4: ${{ secrets.YT_REFRESH_TOKEN_CH4 }}
+          YT_CLIENT_ID_CH4: ${{ secrets.YT_CLIENT_ID || secrets.YT_CLIENT_ID_CH4 }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET_CH4: ${{ secrets.YT_CLIENT_SECRET || secrets.YT_CLIENT_SECRET_CH4 }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN_CH4: ${{ secrets.YT_REFRESH_TOKEN || secrets.YT_REFRESH_TOKEN_CH4 }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           OUTPUT_MP4: ${{ steps.render.outputs.mp4_path }}
         run: python upload_to_drive.py
 
