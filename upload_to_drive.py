@@ -112,9 +112,13 @@ def main():
     elif os.environ.get("DRIVE_BRIDGE_URL"):
         upload_via_apps_script(file_path)
 
-    # Auto Upload to YouTube
+    # Auto Upload to YouTube and write link to history
     try:
-        upload_to_youtube(file_path)
+        vid_id = upload_to_youtube(file_path)
+        if vid_id:
+            with open('youtube_latest_upload.json', 'w') as uf:
+                json.dump({'video_id': vid_id, 'url': f'https://youtube.com/watch?v={vid_id}'}, uf)
+            print(f"[SUCCESS] YouTube URL: https://youtube.com/watch?v={vid_id}")
     except Exception as yt_err:
         print(f"[Stickman] YouTube upload warning: {yt_err}")
 
