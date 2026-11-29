@@ -2,7 +2,7 @@ name: Daily Stickman VS Video to Drive and YouTube
 
 on:
   schedule:
-    - cron: "0 7 * * *"
+    - cron: "37 8 * * *"
   workflow_dispatch:
 
 permissions:
