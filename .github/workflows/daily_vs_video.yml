@@ -2,7 +2,7 @@ name: Daily Stickman VS Video to Drive and YouTube
 
 on:
   schedule:
-    - cron: "37 8 * * *"
+    - cron: "0 7 * * *"
   workflow_dispatch:
 
 permissions:
@@ -29,7 +29,7 @@ jobs:
         id: render
         run: python generate_daily_vs.py
 
-           - name: Upload MP4 to Google Drive and YouTube
+      - name: Upload MP4 to Google Drive and YouTube
         env:
           GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
           GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
