@@ -2,8 +2,8 @@ name: Daily Stickman VS Video to Drive and YouTube
 
 on:
   schedule:
-    - cron: "0 7 * * *"   # 07:00 UTC = 01:00 PM IST (Same time as GTA)
-  workflow_dispatch:       # Manual run button for testing
+    - cron: "0 7 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
