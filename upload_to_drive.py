@@ -1,65 +1,90 @@
-import os
+﻿import os
+import sys
 import json
-import base64
+import re
+import urllib.request
 from pathlib import Path
 
-SCOPES = ["https://www.googleapis.com/auth/drive.file"]
+STICKMAN_FOLDER_ID = os.environ.get("STICKMAN_FOLDER_ID", "1wl7lxIBlvI94cggPEoa_0bgXHdS_1LUK")
+HISTORY_FILE = Path("history_stickman_uploads.json")
 
-def upload_via_service_account(file_path: str, folder_id: str):
-    from google.oauth2 import service_account
-    from googleapiclient.discovery import build
-    from googleapiclient.http import MediaFileUpload
+def load_history():
+    if HISTORY_FILE.exists():
+        try:
+            return json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+    return []
 
-    creds_json = os.environ.get("GDRIVE_SERVICE_ACCOUNT_JSON", "")
-    service_account_info = json.loads(creds_json)
-    creds = service_account.Credentials.from_service_account_info(
-        service_account_info, scopes=SCOPES
-    )
-    service = build("drive", "v3", credentials=creds)
+def record_history(file_id: str, file_name: str, yt_video_id: str):
+    hist = load_history()
+    hist.append({
+        "drive_file_id": file_id,
+        "file_name": file_name,
+        "yt_video_id": yt_video_id
+    })
+    HISTORY_FILE.write_text(json.dumps(hist[-100:], indent=2), encoding="utf-8")
 
-    file_metadata = {
-        "name": os.path.basename(file_path),
-        "parents": [folder_id],
-    }
-    media = MediaFileUpload(file_path, mimetype="video/mp4", resumable=True)
-    uploaded = (
-        service.files()
-        .create(body=file_metadata, media_body=media, fields="id, name, webViewLink")
-        .execute()
-    )
-    print(f"Uploaded via Service Account: {uploaded.get('name')} -> {uploaded.get('webViewLink')}")
-    return uploaded
+def list_drive_videos(folder_id: str):
+    url = f"https://drive.google.com/drive/folders/{folder_id}"
+    print(f"[Stickman] Checking Drive folder: {url}", flush=True)
+    req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
+    try:
+        html = urllib.request.urlopen(req, timeout=30).read().decode('utf-8', errors='ignore')
+    except Exception as e:
+        print(f"[Stickman] Failed to read Drive folder: {e}", flush=True)
+        return []
 
-def upload_via_apps_script(file_path: str):
-    import requests
-    bridge_url = os.environ.get("DRIVE_BRIDGE_URL", "")
-    if not bridge_url:
-        raise ValueError("Neither GDRIVE_SERVICE_ACCOUNT_JSON nor DRIVE_BRIDGE_URL provided.")
-    
-    file_bytes = Path(file_path).read_bytes()
-    b64 = base64.b64encode(file_bytes).decode("ascii")
-    payload = {
-        "action": "upload_file",
-        "name": os.path.basename(file_path),
-        "base64": b64
-    }
-    r = requests.post(bridge_url, json=payload, timeout=180)
-    r.raise_for_status()
-    res = r.json()
-    print(f"Uploaded via Apps Script Bridge: {res}")
-    return res
+    files = []
+    for item in re.finditer(r'aria-label="([^"]*\.mp4)[^"]*"', html):
+        name = item.group(1).strip()
+        snippet = html[item.start():item.start()+600]
+        m_id = re.search(r'data-id="([a-zA-Z0-9_-]+)"', snippet)
+        if m_id:
+            fid = m_id.group(1)
+            if not any(f['id'] == fid for f in files):
+                files.append({'name': name, 'id': fid})
 
-def upload_to_youtube(file_path: str):
+    print(f"[Stickman] Found {len(files)} MP4 files in Drive folder:", flush=True)
+    for f in files:
+        print(f"   -> {f['name']} (ID: {f['id']})", flush=True)
+    return files
+
+def download_video(file_id: str, dest_path: Path):
+    print(f"[Stickman] Downloading {dest_path.name} from Google Drive...", flush=True)
+    url = f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t"
+    req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        with open(dest_path, "wb") as f_out:
+            while True:
+                chunk = resp.read(1024 * 1024)
+                if not chunk:
+                    break
+                f_out.write(chunk)
+    size_mb = dest_path.stat().st_size / (1024 * 1024)
+    print(f"[Stickman] Download complete: {size_mb:.2f} MB", flush=True)
+
+def format_clean_title(filename: str) -> str:
+    stem = Path(filename).stem
+    stem = re.sub(r'^\d{4}-\d{2}-\d{2}[-_]?', '', stem)
+    words = [w.capitalize() for w in re.split(r'[-_ ]+', stem) if w]
+    title_text = " ".join(words)
+    if "vs" in title_text.lower():
+        title_text = re.sub(r'(?i)\bvs\b', 'VS', title_text)
+    full_title = f"{title_text} #shorts #stickman #vs #challenge"
+    return full_title[:100]
+
+def upload_to_youtube(file_path: str, custom_title: str = None):
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
     from googleapiclient.http import MediaFileUpload
 
-    client_id = os.environ.get("YT_CLIENT_ID") or os.environ.get("YT_CLIENT_ID_CH4")
-    client_secret = os.environ.get("YT_CLIENT_SECRET") or os.environ.get("YT_CLIENT_SECRET_CH4")
-    refresh_token = os.environ.get("YT_REFRESH_TOKEN") or os.environ.get("YT_REFRESH_TOKEN_CH4")
+    client_id = os.environ.get("YT_CLIENT_ID_CH4") or os.environ.get("YT_CLIENT_ID")
+    client_secret = os.environ.get("YT_CLIENT_SECRET_CH4") or os.environ.get("YT_CLIENT_SECRET")
+    refresh_token = os.environ.get("YT_REFRESH_TOKEN_CH4") or os.environ.get("YT_REFRESH_TOKEN")
 
     if not (client_id and client_secret and refresh_token):
-        print("[Stickman] YouTube API secrets not set for Channel 4; skipping YouTube upload.")
+        print("[Stickman] YouTube API secrets not set for Channel 4; skipping upload.")
         return None
 
     creds = Credentials(
@@ -72,11 +97,11 @@ def upload_to_youtube(file_path: str):
     )
     yt = build("youtube", "v3", credentials=creds)
 
-    title = "WHO SURVIVES THE CHALLENGE? #shorts #challenge #animation #stickman"
+    title = custom_title or "WHO SURVIVES THE CHALLENGE? #shorts #challenge #animation #stickman"
     body = {
         "snippet": {
             "title": title[:100],
-            "description": "Daily 60FPS Stickman VS Comparison & Physics Challenge!\n\nSubscribe for daily challenges!\n\n#shorts #stickman #vs #comparison #challenge",
+            "description": f"{title}\n\nDaily 60FPS Stickman VS Comparison & Physics Challenge!\n\nSubscribe for daily challenges!\n\n#shorts #stickman #vs #comparison #challenge",
             "tags": ["shorts", "stickman", "vs", "comparison", "challenge", "animation", "60fps"],
             "categoryId": "1",
         },
@@ -95,32 +120,43 @@ def upload_to_youtube(file_path: str):
     return vid_id
 
 def main():
-    file_path = os.environ.get("OUTPUT_MP4", "")
-    folder_id = os.environ.get("GDRIVE_FOLDER_ID", "")
+    print("======================================================================")
+    print("  CHANNEL 4: STICK CLASH ARENA (GOOGLE DRIVE -> YOUTUBE)             ")
+    print("======================================================================")
 
+    # 1. First, check if Faraz Sir uploaded a video to Drive folder
+    folder_id = os.environ.get("STICKMAN_FOLDER_ID", STICKMAN_FOLDER_ID)
+    drive_files = list_drive_videos(folder_id)
+    history = load_history()
+    uploaded_ids = {h.get("drive_file_id") for h in history}
+
+    unseen = [f for f in drive_files if f['id'] not in uploaded_ids]
+
+    if unseen:
+        chosen = unseen[0]
+        print(f"[Stickman] Found new Drive video: {chosen['name']} (ID: {chosen['id']})", flush=True)
+        local_path = Path(chosen['name'])
+        download_video(chosen['id'], local_path)
+        title = format_clean_title(chosen['name'])
+        print(f"[Stickman] Title: {title}", flush=True)
+        vid_id = upload_to_youtube(str(local_path), custom_title=title)
+        if vid_id:
+            record_history(chosen['id'], chosen['name'], vid_id)
+        return
+
+    # 2. Fallback: if no new video on Drive, check locally rendered vs_*.mp4
+    print("[Stickman] No new Drive video found. Checking local rendered video...", flush=True)
+    file_path = os.environ.get("OUTPUT_MP4", "")
     if not file_path or not os.path.exists(file_path):
-        # Fallback: look for latest vs_*.mp4
         mp4s = list(Path(".").glob("vs_*_60fps.mp4"))
         if mp4s:
             file_path = str(sorted(mp4s)[-1])
-        else:
-            raise FileNotFoundError(f"Video file not found: {file_path}")
 
-    print(f"Target file: {file_path}")
-    if os.environ.get("GDRIVE_SERVICE_ACCOUNT_JSON"):
-        upload_via_service_account(file_path, folder_id)
-    elif os.environ.get("DRIVE_BRIDGE_URL"):
-        upload_via_apps_script(file_path)
-
-    # Auto Upload to YouTube and write link to history
-    try:
-        vid_id = upload_to_youtube(file_path)
-        if vid_id:
-            with open('youtube_latest_upload.json', 'w') as uf:
-                json.dump({'video_id': vid_id, 'url': f'https://youtube.com/watch?v={vid_id}'}, uf)
-            print(f"[SUCCESS] YouTube URL: https://youtube.com/watch?v={vid_id}")
-    except Exception as yt_err:
-        print(f"[Stickman] YouTube upload warning: {yt_err}")
+    if file_path and os.path.exists(file_path):
+        print(f"[Stickman] Uploading local rendered video: {file_path}", flush=True)
+        upload_to_youtube(file_path)
+    else:
+        print("[Stickman] No video available to upload today.", flush=True)
 
 if __name__ == "__main__":
     main()

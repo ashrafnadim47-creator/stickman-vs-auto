@@ -1,12 +1,13 @@
-name: Daily Stickman VS Video to Drive and YouTube
+﻿name: Daily Stickman VS Video to Drive and YouTube
 
 on:
   schedule:
-    - cron: "0 7 * * *"
+    # Daily 01:00 PM IST (07:28 UTC) - Same exact time as GTA
+    - cron: "28 7 * * *"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   render-and-upload:
@@ -25,28 +26,29 @@ jobs:
           pip install --upgrade pip
           pip install numpy opencv-python-headless google-api-python-client google-auth requests google-auth-oauthlib
 
-      - name: Render daily VS video
+      - name: Render daily VS video (fallback if Drive is empty)
         id: render
         run: python generate_daily_vs.py
 
       - name: Upload MP4 to Google Drive and YouTube
         env:
-          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
-          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
-          DRIVE_BRIDGE_URL: ${{ secrets.DRIVE_BRIDGE_URL }}
+          STICKMAN_FOLDER_ID: "1wl7lxIBlvI94cggPEoa_0bgXHdS_1LUK"
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          YT_CLIENT_ID_CH4: ${{ secrets.YT_CLIENT_ID_CH4 }}
+          YT_CLIENT_SECRET_CH4: ${{ secrets.YT_CLIENT_SECRET_CH4 }}
+          YT_REFRESH_TOKEN_CH4: ${{ secrets.YT_REFRESH_TOKEN_CH4 }}
           OUTPUT_MP4: ${{ steps.render.outputs.mp4_path }}
         run: python upload_to_drive.py
 
-      - name: Commit and Persist YouTube Upload Link
+      - name: Commit and Persist Stickman History
         if: always()
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add youtube_latest_upload.json || true
-          git commit -m "Auto-record latest YouTube video URL [skip ci]" || echo "No changes to commit"
+          git add history_stickman_uploads.json || true
+          git commit -m "Auto-persist Stickman history [skip ci]" || echo "No changes to commit"
           git pull --rebase origin main || true
           git push origin main || echo "Push skipped"
 
