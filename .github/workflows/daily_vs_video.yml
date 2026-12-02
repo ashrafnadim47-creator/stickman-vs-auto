@@ -1,9 +1,6 @@
 ﻿name: Daily Stickman VS Video to Drive and YouTube
 
 on:
-  schedule:
-    # Daily 01:00 PM IST (07:28 UTC) - Same exact time as GTA
-    - cron: "28 7 * * *"
   workflow_dispatch:
 
 permissions:
