@@ -93,10 +93,10 @@ def upload_to_youtube(file_path: str, custom_title: str = None):
         token_uri="https://oauth2.googleapis.com/token",
         client_id=client_id,
         client_secret=client_secret,
-        scopes=["https://www.googleapis.com/auth/youtube.upload"],
     )
     yt = build("youtube", "v3", credentials=creds)
 
+    upload_mode = os.environ.get("UPLOAD_MODE", "auto").strip().lower()
     title = custom_title or "WHO SURVIVES THE CHALLENGE? #shorts #challenge #animation #stickman"
     body = {
         "snippet": {
@@ -106,7 +106,7 @@ def upload_to_youtube(file_path: str, custom_title: str = None):
             "categoryId": "1",
         },
         "status": {
-            "privacyStatus": "public",
+            "privacyStatus": "unlisted" if upload_mode == "upload_unlisted" else "public",
             "selfDeclaredMadeForKids": False,
         },
     }
@@ -116,10 +116,36 @@ def upload_to_youtube(file_path: str, custom_title: str = None):
     while res is None:
         status, res = req.next_chunk()
     vid_id = res.get("id")
-    print(f"[Stickman] YouTube Upload Successful: https://youtube.com/watch?v={vid_id}")
+    print(f"[Stickman] YouTube Upload Successful ({upload_mode}): https://youtube.com/watch?v={vid_id}")
+    if upload_mode == "upload_unlisted" and vid_id:
+        Path("history_stickman_unlisted.json").write_text(json.dumps({"video_id": vid_id, "published": False}), encoding="utf-8")
     return vid_id
 
+def publish_unlisted_stickman():
+    p = Path("history_stickman_unlisted.json")
+    if not p.exists():
+        print("[Stickman] No unlisted video pending publish.")
+        return
+    st = json.loads(p.read_text(encoding="utf-8"))
+    if st.get("published") or not st.get("video_id"):
+        print("[Stickman] Already published.")
+        return
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+    client_id = os.environ.get("YT_CLIENT_ID_CH4") or os.environ.get("YT_CLIENT_ID")
+    client_secret = os.environ.get("YT_CLIENT_SECRET_CH4") or os.environ.get("YT_CLIENT_SECRET")
+    refresh_token = os.environ.get("YT_REFRESH_TOKEN_CH4") or os.environ.get("YT_REFRESH_TOKEN")
+    creds = Credentials(token=None, refresh_token=refresh_token, token_uri="https://oauth2.googleapis.com/token", client_id=client_id, client_secret=client_secret)
+    yt = build("youtube", "v3", credentials=creds)
+    yt.videos().update(part="status", body={"id": st["video_id"], "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False}}).execute()
+    st["published"] = True
+    p.write_text(json.dumps(st), encoding="utf-8")
+    print(f"[Stickman] LIVE PUBLIC: https://youtube.com/watch?v={st['video_id']}")
+
 def main():
+    if os.environ.get("UPLOAD_MODE", "auto").strip().lower() == "make_public":
+        publish_unlisted_stickman()
+        return
     print("======================================================================")
     print("  CHANNEL 4: STICK CLASH ARENA (GOOGLE DRIVE -> YOUTUBE)             ")
     print("======================================================================")
