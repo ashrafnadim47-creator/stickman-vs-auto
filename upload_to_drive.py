@@ -1,4 +1,4 @@
-﻿import os
+import os
 import sys
 import json
 import re
@@ -25,7 +25,15 @@ def record_history(file_id: str, file_name: str, yt_video_id: str):
     })
     HISTORY_FILE.write_text(json.dumps(hist[-100:], indent=2), encoding="utf-8")
 
-def list_drive_videos(folder_id: str):
+def _strip_drive_label(raw_name: str) -> str:
+    return re.sub(
+        r'\s+(Shared folder|Video Shared|Unknown Shared|Image Shared|Text Shared|Compressed archive Shared|Audio Shared|PDF Shared|Shared)\s*$',
+        '',
+        str(raw_name),
+        flags=re.IGNORECASE,
+    ).strip()
+
+def list_drive_items(folder_id: str):
     url = f"https://drive.google.com/drive/folders/{folder_id}"
     print(f"[Stickman] Checking Drive folder: {url}", flush=True)
     req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
@@ -33,22 +41,62 @@ def list_drive_videos(folder_id: str):
         html = urllib.request.urlopen(req, timeout=30).read().decode('utf-8', errors='ignore')
     except Exception as e:
         print(f"[Stickman] Failed to read Drive folder: {e}", flush=True)
-        return []
+        return [], []
 
-    files = []
-    for item in re.finditer(r'aria-label="([^"]*\.mp4)[^"]*"', html):
-        name = item.group(1).strip()
-        snippet = html[item.start():item.start()+600]
-        m_id = re.search(r'data-id="([a-zA-Z0-9_-]+)"', snippet)
-        if m_id:
-            fid = m_id.group(1)
-            if not any(f['id'] == fid for f in files):
-                files.append({'name': name, 'id': fid})
+    mp4_files = []
+    json_files = []
+    seen = set()
+    for item in re.finditer(r'aria-label="([^"]+)"', html):
+        raw_name = item.group(1).strip()
+        clean_name = _strip_drive_label(raw_name)
+        snippet = html[item.start():item.start()+700]
+        m_id = re.search(r'data-id="([a-zA-Z0-9_-]{15,})"', snippet)
+        if not m_id:
+            continue
+        fid = m_id.group(1)
+        if fid in seen:
+            continue
+        seen.add(fid)
+        low = clean_name.lower()
+        if low.endswith(".mp4"):
+            mp4_files.append({'name': clean_name, 'id': fid})
+        elif low.endswith(".json"):
+            json_files.append({'name': clean_name, 'id': fid})
 
-    print(f"[Stickman] Found {len(files)} MP4 files in Drive folder:", flush=True)
-    for f in files:
-        print(f"   -> {f['name']} (ID: {f['id']})", flush=True)
-    return files
+    print(f"[Stickman] Found {len(mp4_files)} MP4 files and {len(json_files)} JSON metadata files.", flush=True)
+    return mp4_files, json_files
+
+def find_matching_metadata(video_name: str, json_files: list) -> dict:
+    stem = Path(video_name).stem.lower()
+    exact_names = {
+        f"{stem}_metadata.json",
+        f"{stem}-metadata.json",
+        f"{stem}_meta.json",
+        f"{stem}.json",
+    }
+    matched = next((j for j in json_files if j['name'].lower() in exact_names), None)
+    if not matched:
+        prefix_matches = []
+        for j in json_files:
+            j_stem = re.sub(r'[-_](meta|metadata)$', '', Path(j['name']).stem.lower()).strip(' _-')
+            if j_stem and (stem == j_stem or stem.startswith(j_stem + "_") or stem.startswith(j_stem + "-")):
+                prefix_matches.append((len(j_stem), j))
+        if prefix_matches:
+            prefix_matches.sort(key=lambda pair: pair[0], reverse=True)
+            matched = prefix_matches[0][1]
+
+    if not matched:
+        return {}
+
+    print(f"[Stickman] Loading metadata JSON: {matched['name']} (ID: {matched['id']})", flush=True)
+    url = f"https://drive.usercontent.google.com/download?id={matched['id']}&export=download&confirm=t"
+    try:
+        raw = urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'}), timeout=30).read().decode('utf-8', errors='replace')
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else {}
+    except Exception as e:
+        print(f"[Stickman] Metadata JSON load warning: {e}", flush=True)
+        return {}
 
 def download_video(file_id: str, dest_path: Path):
     print(f"[Stickman] Downloading {dest_path.name} from Google Drive...", flush=True)
@@ -74,7 +122,7 @@ def format_clean_title(filename: str) -> str:
     full_title = f"{title_text} #shorts #stickman #vs #challenge"
     return full_title[:100]
 
-def upload_to_youtube(file_path: str, custom_title: str = None):
+def upload_to_youtube(file_path: str, custom_title: str = None, custom_desc: str = None, custom_tags: list = None):
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
     from googleapiclient.http import MediaFileUpload
@@ -97,12 +145,16 @@ def upload_to_youtube(file_path: str, custom_title: str = None):
     yt = build("youtube", "v3", credentials=creds)
 
     upload_mode = os.environ.get("UPLOAD_MODE", "auto").strip().lower()
-    title = custom_title or "WHO SURVIVES THE CHALLENGE? #shorts #challenge #animation #stickman"
+    title = (custom_title or "WHO SURVIVES THE CHALLENGE? #shorts #challenge #animation #stickman").strip()[:100]
+    description = (custom_desc or f"{title}\n\nDaily 60FPS Stickman VS Comparison & Physics Challenge!\n\nSubscribe for daily challenges!\n\n#shorts #stickman #vs #comparison #challenge").strip()
+    tags = custom_tags if isinstance(custom_tags, list) and custom_tags else ["shorts", "stickman", "vs", "comparison", "challenge", "animation", "60fps"]
+    clean_tags = [re.sub(r'[<>]', '', str(t)).strip() for t in tags if str(t).strip()][:25]
+
     body = {
         "snippet": {
-            "title": title[:100],
-            "description": f"{title}\n\nDaily 60FPS Stickman VS Comparison & Physics Challenge!\n\nSubscribe for daily challenges!\n\n#shorts #stickman #vs #comparison #challenge",
-            "tags": ["shorts", "stickman", "vs", "comparison", "challenge", "animation", "60fps"],
+            "title": title,
+            "description": description,
+            "tags": clean_tags,
             "categoryId": "1",
         },
         "status": {
@@ -150,27 +202,39 @@ def main():
     print("  CHANNEL 4: STICK CLASH ARENA (GOOGLE DRIVE -> YOUTUBE)             ")
     print("======================================================================")
 
-    # 1. First, check if Faraz Sir uploaded a video to Drive folder
     folder_id = os.environ.get("STICKMAN_FOLDER_ID", STICKMAN_FOLDER_ID)
-    drive_files = list_drive_videos(folder_id)
+    drive_files, json_files = list_drive_items(folder_id)
     history = load_history()
     uploaded_ids = {h.get("drive_file_id") for h in history}
 
     unseen = [f for f in drive_files if f['id'] not in uploaded_ids]
 
-    if unseen:
-        chosen = unseen[0]
+    chosen = None
+    meta = {}
+    for candidate in unseen:
+        cand_meta = find_matching_metadata(candidate['name'], json_files)
+        name_low = candidate['name'].lower()
+        if not cand_meta and re.search(r'(^|[-_ ])(demo|test|sample)([-_ .]|$)', name_low):
+            print(f"[Stickman] Skipping demo/test file without metadata: {candidate['name']}", flush=True)
+            continue
+        chosen = candidate
+        meta = cand_meta
+        break
+
+    if chosen:
         print(f"[Stickman] Found new Drive video: {chosen['name']} (ID: {chosen['id']})", flush=True)
         local_path = Path(chosen['name'])
         download_video(chosen['id'], local_path)
-        title = format_clean_title(chosen['name'])
+        title = meta.get("title") or format_clean_title(chosen['name'])
+        desc = meta.get("description")
+        tags = meta.get("tags")
         print(f"[Stickman] Title: {title}", flush=True)
-        vid_id = upload_to_youtube(str(local_path), custom_title=title)
+        print(f"[Stickman] Metadata loaded: {bool(meta)}", flush=True)
+        vid_id = upload_to_youtube(str(local_path), custom_title=title, custom_desc=desc, custom_tags=tags)
         if vid_id:
             record_history(chosen['id'], chosen['name'], vid_id)
         return
 
-    # 2. Fallback: if no new video on Drive, check locally rendered vs_*.mp4
     print("[Stickman] No new Drive video found. Checking local rendered video...", flush=True)
     file_path = os.environ.get("OUTPUT_MP4", "")
     if not file_path or not os.path.exists(file_path):
