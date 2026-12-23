@@ -26,24 +26,45 @@ def record_history(file_id: str, file_name: str, yt_video_id: str):
     HISTORY_FILE.write_text(json.dumps(hist[-100:], indent=2), encoding="utf-8")
 
 def list_drive_videos(folder_id: str):
-    url = f"https://drive.google.com/drive/folders/{folder_id}"
-    print(f"[Stickman] Checking Drive folder: {url}", flush=True)
-    req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
-    try:
-        html = urllib.request.urlopen(req, timeout=30).read().decode('utf-8', errors='ignore')
-    except Exception as e:
-        print(f"[Stickman] Failed to read Drive folder: {e}", flush=True)
-        return []
-
     files = []
-    for item in re.finditer(r'aria-label="([^"]*\.mp4)[^"]*"', html):
-        name = item.group(1).strip()
-        snippet = html[item.start():item.start()+600]
-        m_id = re.search(r'data-id="([a-zA-Z0-9_-]+)"', snippet)
-        if m_id:
-            fid = m_id.group(1)
-            if not any(f['id'] == fid for f in files):
+
+    # 1. Primary: embeddedfolderview lists ALL items (avoids the ~50-item cap on /drive/folders/)
+    emb_url = f"https://drive.google.com/embeddedfolderview?id={folder_id}#list"
+    print(f"[Stickman] Checking Drive folder (full list): {emb_url}", flush=True)
+    try:
+        req = urllib.request.Request(emb_url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
+        html = urllib.request.urlopen(req, timeout=30).read().decode('utf-8', errors='ignore')
+        entries = re.findall(
+            r'href="https://drive\.google\.com/file/d/([a-zA-Z0-9_-]+)/[^"]*"[^>]*>.*?<div class="flip-entry-title">([^<]+)</div>',
+            html,
+            re.S,
+        )
+        for fid, raw_name in entries:
+            name = raw_name.strip()
+            if name.lower().endswith('.mp4') and not any(f['id'] == fid for f in files):
                 files.append({'name': name, 'id': fid})
+    except Exception as e:
+        print(f"[Stickman] embeddedfolderview failed ({e}); trying standard folder page...", flush=True)
+
+    # 2. Fallback: standard folder HTML
+    if not files:
+        url = f"https://drive.google.com/drive/folders/{folder_id}"
+        print(f"[Stickman] Checking Drive folder: {url}", flush=True)
+        req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
+        try:
+            html = urllib.request.urlopen(req, timeout=30).read().decode('utf-8', errors='ignore')
+        except Exception as e:
+            print(f"[Stickman] Failed to read Drive folder: {e}", flush=True)
+            return []
+
+        for item in re.finditer(r'aria-label="([^"]*\.mp4)[^"]*"', html):
+            name = item.group(1).strip()
+            snippet = html[item.start():item.start()+600]
+            m_id = re.search(r'data-id="([a-zA-Z0-9_-]+)"', snippet)
+            if m_id:
+                fid = m_id.group(1)
+                if not any(f['id'] == fid for f in files):
+                    files.append({'name': name, 'id': fid})
 
     print(f"[Stickman] Found {len(files)} MP4 files in Drive folder:", flush=True)
     for f in files:
