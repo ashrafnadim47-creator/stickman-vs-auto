@@ -150,19 +150,7 @@ def main():
     print("  CHANNEL 4: STICK CLASH ARENA (GOOGLE DRIVE -> YOUTUBE)             ")
     print("======================================================================")
 
-    # 1. First, upload newly rendered local video if present
-    file_path = os.environ.get("OUTPUT_MP4", "")
-    if not file_path or not os.path.exists(file_path):
-        mp4s = list(Path(".").glob("vs_*_60fps.mp4"))
-        if mp4s:
-            file_path = str(max(mp4s, key=lambda p: p.stat().st_mtime))
-
-    if file_path and os.path.exists(file_path):
-        print(f"[Stickman] Uploading newly rendered video: {file_path}", flush=True)
-        upload_to_youtube(file_path)
-        return
-
-    # 2. Fallback: check if Faraz Sir uploaded a video to Drive folder
+    # 1. First, check if Faraz Sir uploaded a video to Drive folder
     folder_id = os.environ.get("STICKMAN_FOLDER_ID", STICKMAN_FOLDER_ID)
     drive_files = list_drive_videos(folder_id)
     history = load_history()
@@ -180,6 +168,18 @@ def main():
         vid_id = upload_to_youtube(str(local_path), custom_title=title)
         if vid_id:
             record_history(chosen['id'], chosen['name'], vid_id)
+        return
+
+    # 2. Fallback: if no new video on Drive, upload newly rendered local video
+    file_path = os.environ.get("OUTPUT_MP4", "")
+    if not file_path or not os.path.exists(file_path):
+        mp4s = list(Path(".").glob("vs_*_60fps.mp4"))
+        if mp4s:
+            file_path = str(max(mp4s, key=lambda p: p.stat().st_mtime))
+
+    if file_path and os.path.exists(file_path):
+        print(f"[Stickman] Uploading newly rendered video: {file_path}", flush=True)
+        upload_to_youtube(file_path)
         return
 
     print("[Stickman] No video available to upload today.", flush=True)
