@@ -88,6 +88,12 @@ def download_video(file_id: str, dest_path: Path):
 def format_clean_title(filename: str) -> str:
     stem = Path(filename).stem
     stem = re.sub(r'^\d{4}-\d{2}-\d{2}[-_]?', '', stem)
+    # Strip trailing version / render tags like _v2, _v3, _v4, -final, _60fps, etc.
+    while True:
+        cleaned = re.sub(r'(?i)[-_ ]+(v\d+|final|demo|60fps|30fps|9x16|16x9|hd|4k)$', '', stem)
+        if cleaned == stem:
+            break
+        stem = cleaned
     words = [w.capitalize() for w in re.split(r'[-_ ]+', stem) if w]
     title_text = " ".join(words)
     if "vs" in title_text.lower():
